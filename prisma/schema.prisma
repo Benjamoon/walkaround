@@ -1,0 +1,174 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/lib/server/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum AccessMode {
+  OPEN
+  ASSIGNED
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  EXPIRED
+  CANCELLED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  role          Role      @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  assignments   WalkAssignment[]
+  walkSessions  WalkSession[]
+  createdWalks  Walk[]    @relation("WalkCreator")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model Walk {
+  id                    String           @id @default(cuid())
+  name                  String
+  description           String?
+  requireOrder          Boolean          @default(true)
+  pauseAllowanceMinutes Int              @default(30)
+  accessMode            AccessMode       @default(OPEN)
+  active                Boolean          @default(true)
+  scheduleEnabled       Boolean          @default(false)
+  /// Comma-separated weekday numbers: 0=Sun .. 6=Sat
+  scheduleDays          String           @default("")
+  /// Local time HH:mm
+  scheduleTime          String           @default("09:00")
+  createdById           String?
+  createdBy             User?            @relation("WalkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  checkpoints           Checkpoint[]
+  assignments           WalkAssignment[]
+  sessions              WalkSession[]
+
+  @@index([active])
+  @@index([createdById])
+}
+
+model Checkpoint {
+  id          String           @id @default(cuid())
+  /// Stable public code embedded in QR labels (never changes)
+  code        String           @unique
+  name        String
+  description String?
+  sortOrder   Int
+  walkId      String
+  walk        Walk             @relation(fields: [walkId], references: [id], onDelete: Cascade)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  scans       CheckpointScan[]
+
+  @@index([walkId, sortOrder])
+}
+
+model WalkAssignment {
+  id        String   @id @default(cuid())
+  walkId    String
+  userId    String
+  walk      Walk     @relation(fields: [walkId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([walkId, userId])
+  @@index([userId])
+}
+
+model WalkSession {
+  id              String           @id @default(cuid())
+  walkId          String
+  userId          String
+  status          SessionStatus    @default(IN_PROGRESS)
+  startedAt       DateTime         @default(now())
+  completedAt     DateTime?
+  pausedAt        DateTime?
+  totalPausedMs   Int              @default(0)
+  signatureData   String?
+  notes           String?
+  walk            Walk             @relation(fields: [walkId], references: [id], onDelete: Cascade)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scans           CheckpointScan[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([walkId, status])
+  @@index([userId, status])
+  @@index([startedAt])
+}
+
+model CheckpointScan {
+  id           String      @id @default(cuid())
+  sessionId    String
+  checkpointId String
+  scannedAt    DateTime    @default(now())
+  session      WalkSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  checkpoint   Checkpoint  @relation(fields: [checkpointId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, checkpointId])
+  @@index([checkpointId])
+  @@index([scannedAt])
+}
